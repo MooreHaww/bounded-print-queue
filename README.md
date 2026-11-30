@@ -3,7 +3,6 @@
 A Java 21 simulation of a shared print service: **P client threads** submit print jobs and **C printer threads** print them, all through **one bounded FIFO queue of capacity K**. The queue is synchronized with nothing but `java.util.concurrent.Semaphore`, and every run checks that **every submitted job was printed exactly once**.
 
 ![Demo run](docs/demo.png)
-<!-- Placeholder: add a screenshot of a traced run at docs/demo.png -->
 
 ## Why this exists
 
