@@ -43,6 +43,7 @@ public final class BoundedPrintQueue {
     private final QueueObserver observer;
     private final List<String> insertionLog;
     private final List<String> removalLog;
+    private final List<String> observerErrors = new ArrayList<>();
     private int maxObservedSize;
 
     /** A queue with no audit logs and no observer. */
@@ -100,9 +101,7 @@ public final class BoundedPrintQueue {
                     maxObservedSize = count;
                 }
             }
-            if (observer != null) {
-                observer.onPut(job, count, capacity);
-            }
+            notifyObserver(true, job);
         } finally {
             mutex.release();
             if (inserted) {
@@ -138,9 +137,7 @@ public final class BoundedPrintQueue {
             if (audit) {
                 removalLog.add(job.id());
             }
-            if (observer != null) {
-                observer.onTake(job, count, capacity);
-            }
+            notifyObserver(false, job);
         } finally {
             mutex.release();
             if (job != null) {
@@ -152,8 +149,40 @@ public final class BoundedPrintQueue {
         return job;
     }
 
+    /**
+     * Calls the observer, if any. Must be called while holding {@code mutex}.
+     * The operation has already happened, so an exception from the observer
+     * must not escape: otherwise put would throw although the job was stored,
+     * and take would throw after removing a job (losing it). The failure is
+     * recorded instead and reported by {@link #observerErrors()}.
+     */
+    private void notifyObserver(boolean isPut, PrintJob job) {
+        if (observer == null) {
+            return;
+        }
+        try {
+            if (isPut) {
+                observer.onPut(job, count, capacity);
+            } else {
+                observer.onTake(job, count, capacity);
+            }
+        } catch (RuntimeException e) {
+            observerErrors.add((isPut ? "onPut " : "onTake ") + job.id() + ": " + e);
+        }
+    }
+
     public int capacity() {
         return capacity;
+    }
+
+    /** Exceptions thrown by the observer, in order (copy). Empty if there were none. */
+    public List<String> observerErrors() {
+        mutex.acquireUninterruptibly();
+        try {
+            return List.copyOf(observerErrors);
+        } finally {
+            mutex.release();
+        }
     }
 
     /** Current number of stored jobs (a snapshot). */

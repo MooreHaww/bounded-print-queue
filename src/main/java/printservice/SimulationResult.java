@@ -21,6 +21,7 @@ public final class SimulationResult {
     private final int maxQueueSize;
     private final int finalQueueSize;
     private final List<String> errors;
+    private final List<String> observerErrors;
     private final int maxConcurrentPrinting;
     private final Map<String, Integer> perPrinterCounts;
     private final long elapsedNanos;
@@ -29,6 +30,7 @@ public final class SimulationResult {
                             List<SharedStats.Completion> completions,
                             List<String> insertionLog, List<String> removalLog,
                             int maxQueueSize, int finalQueueSize, List<String> errors,
+                            List<String> observerErrors,
                             int maxConcurrentPrinting, Map<String, Integer> perPrinterCounts,
                             long elapsedNanos) {
         this.config = config;
@@ -39,6 +41,7 @@ public final class SimulationResult {
         this.maxQueueSize = maxQueueSize;
         this.finalQueueSize = finalQueueSize;
         this.errors = List.copyOf(errors);
+        this.observerErrors = List.copyOf(observerErrors);
         this.maxConcurrentPrinting = maxConcurrentPrinting;
         this.perPrinterCounts = new LinkedHashMap<>(perPrinterCounts);
         this.elapsedNanos = elapsedNanos;
@@ -49,7 +52,7 @@ public final class SimulationResult {
      * Checks: each expected job completed exactly once (none lost, duplicated
      * or unexpected); submitted count is P*J; removal order equals insertion
      * order (FIFO); max queue size is at most K; the queue ends empty; no
-     * worker thread reported an error.
+     * worker thread reported an error; the queue observer never threw.
      */
     public List<String> verify() {
         List<String> problems = new ArrayList<>();
@@ -104,6 +107,9 @@ public final class SimulationResult {
         }
         for (String error : errors) {
             problems.add("worker error: " + error);
+        }
+        for (String error : observerErrors) {
+            problems.add("queue observer error: " + error);
         }
         return problems;
     }
@@ -161,6 +167,10 @@ public final class SimulationResult {
 
     public List<String> errors() {
         return errors;
+    }
+
+    public List<String> observerErrors() {
+        return observerErrors;
     }
 
     public int maxConcurrentPrinting() {

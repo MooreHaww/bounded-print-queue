@@ -5,6 +5,9 @@ package printservice;
  * queue's mutex is held, so the order of calls is the real order of
  * operations on the queue. Implementations must be quick and must never
  * call back into the queue (that would self-deadlock on the mutex).
+ * A RuntimeException thrown here does not escape put/take: the queue
+ * records it (see {@link BoundedPrintQueue#observerErrors()}) and the
+ * operation completes normally.
  */
 public interface QueueObserver {
 

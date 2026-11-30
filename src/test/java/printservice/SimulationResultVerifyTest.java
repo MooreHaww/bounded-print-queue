@@ -21,8 +21,15 @@ class SimulationResultVerifyTest {
     private static SimulationResult result(long submitted, List<SharedStats.Completion> completions,
                                            List<String> inserted, List<String> removed,
                                            int maxSize, int finalSize, List<String> errors) {
+        return result(submitted, completions, inserted, removed, maxSize, finalSize, errors, List.of());
+    }
+
+    private static SimulationResult result(long submitted, List<SharedStats.Completion> completions,
+                                           List<String> inserted, List<String> removed,
+                                           int maxSize, int finalSize, List<String> errors,
+                                           List<String> observerErrors) {
         return new SimulationResult(CONFIG, submitted, completions, inserted, removed,
-                maxSize, finalSize, errors, 1, Map.of("P1", completions.size()), 1);
+                maxSize, finalSize, errors, observerErrors, 1, Map.of("P1", completions.size()), 1);
     }
 
     private static void assertProblem(SimulationResult r, Predicate<String> match) {
@@ -82,5 +89,12 @@ class SimulationResultVerifyTest {
     void reportsWorkerError() {
         assertProblem(result(2, List.of(done("C1-J1"), done("C1-J2")), GOOD_LOG, GOOD_LOG, 2, 0,
                 List.of("P1: java.lang.RuntimeException: boom")), p -> p.contains("boom"));
+    }
+
+    @Test
+    void reportsObserverError() {
+        assertProblem(result(2, List.of(done("C1-J1"), done("C1-J2")), GOOD_LOG, GOOD_LOG, 2, 0, List.of(),
+                List.of("onPut C1-J1: java.lang.IllegalStateException: observer broke")),
+                p -> p.contains("queue observer error") && p.contains("observer broke"));
     }
 }

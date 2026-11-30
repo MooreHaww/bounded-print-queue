@@ -269,6 +269,46 @@ class BoundedPrintQueueTest {
     }
 
     @Test
+    void throwingObserverIsRecordedAndPutTakeStillComplete() throws Exception {
+        int k = 2;
+        QueueObserver broken = new QueueObserver() {
+            @Override
+            public void onPut(PrintJob job, int sizeAfter, int capacity) {
+                throw new IllegalStateException("put observer broke");
+            }
+
+            @Override
+            public void onTake(PrintJob job, int sizeAfter, int capacity) {
+                throw new IllegalStateException("take observer broke");
+            }
+        };
+        BoundedPrintQueue q = new BoundedPrintQueue(k, true, broken);
+
+        q.put(job(1, 1));                         // must return normally: the job is stored
+        q.put(job(1, 2));
+        assertEquals("C1-J1", q.take().id());     // must return the job, not lose it
+        assertEquals("C1-J2", q.take().id());
+
+        assertEquals(List.of(
+                "onPut C1-J1: java.lang.IllegalStateException: put observer broke",
+                "onPut C1-J2: java.lang.IllegalStateException: put observer broke",
+                "onTake C1-J1: java.lang.IllegalStateException: take observer broke",
+                "onTake C1-J2: java.lang.IllegalStateException: take observer broke"),
+                q.observerErrors());
+        assertEquals(List.of("C1-J1", "C1-J2"), q.insertionLog());
+        assertEquals(List.of("C1-J1", "C1-J2"), q.removalLog());
+        assertNoPermitLeak(q, k);                 // mutex and counting permits all released
+    }
+
+    @Test
+    void noObserverErrorsByDefault() throws Exception {
+        BoundedPrintQueue q = new BoundedPrintQueue(1);
+        q.put(job(1, 1));
+        q.take();
+        assertEquals(List.of(), q.observerErrors());
+    }
+
+    @Test
     void auditAccessorsRequireAuditMode() {
         BoundedPrintQueue q = new BoundedPrintQueue(1);
         assertThrows(IllegalStateException.class, q::insertionLog);

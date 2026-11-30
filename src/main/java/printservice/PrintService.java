@@ -62,7 +62,8 @@ public final class PrintService {
 
         return new SimulationResult(config, stats.submitted(), stats.completions(),
                 queue.insertionLog(), queue.removalLog(), queue.maxObservedSize(), queue.size(),
-                stats.errors(), stats.maxConcurrentPrinting(), stats.perPrinterCounts(), elapsed);
+                stats.errors(), queue.observerErrors(),
+                stats.maxConcurrentPrinting(), stats.perPrinterCounts(), elapsed);
     }
 
     /** Each worker gets its own generator, so delays are reproducible for a given seed. */
