@@ -6,13 +6,9 @@ A Java 21 simulation of a shared print service: **P client threads** submit prin
 
 ## Why this exists
 
-This is a personal portfolio project on **operating systems: process synchronization**. It takes the classic bounded-buffer (producer–consumer) problem from an OS course and builds it the way the textbook describes it: a circular array, two counting semaphores and one binary semaphore, and no higher-level concurrency library doing the hard part.
+This is a CMP3001 project. The assignment asked us to build a Java simulation of a shared print service. Several client threads produce print jobs, while several printer threads consume them. The queue has a fixed capacity, so clients must wait when it is full and printers must wait when it is empty. Use semaphores to coordinate access and demonstrate that every submitted job is processed exactly once.
 
-What it shows:
-
-- The classic semaphore solution, built correctly: the right acquire order, no permit leaks on interruption, and clean shutdown with stop jobs (poison pills).
-- Correctness is **checked, not assumed**. Each run audits its own queue and reports lost, duplicated or out-of-order jobs, and the program exits non-zero if anything is wrong.
-- The tests try to break it on purpose: blocking behaviour, interruption, many stress runs that a deadlock fails instead of hangs, and a source scan that keeps the "semaphores only" rule enforced.
+This project applies process synchronization concepts using threads that share memory within one Java process.
 
 ## What it does
 
