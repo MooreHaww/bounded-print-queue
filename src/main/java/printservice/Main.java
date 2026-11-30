@@ -57,6 +57,11 @@ public final class Main {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
+        return run(args, out, err, PrintService.Hooks.NONE);
+    }
+
+    /** Same as {@link #run(String[], PrintStream, PrintStream)} with test hooks. */
+    static int run(String[] args, PrintStream out, PrintStream err, PrintService.Hooks hooks) {
         Options options;
         try {
             options = parse(args);
@@ -73,7 +78,7 @@ public final class Main {
 
         SimulationResult result;
         try {
-            result = new PrintService(options.config(), out).run();
+            result = new PrintService(options.config(), out, hooks).run();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             err.println("error: interrupted while running the simulation");

@@ -4,6 +4,7 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Consumer;
 
 /**
  * Runs one simulation: starts C printers and P clients on one bounded queue,
@@ -12,16 +13,31 @@ import java.util.Random;
  */
 public final class PrintService {
 
+    /**
+     * Package-private fault-injection points, used only by tests to exercise
+     * the error paths. {@code beforePut} runs in a client just before it puts
+     * a job; {@code beforePrint} runs in a printer just before it prints one.
+     */
+    record Hooks(Consumer<PrintJob> beforePut, Consumer<PrintJob> beforePrint) {
+        static final Hooks NONE = new Hooks(job -> { }, job -> { });
+    }
+
     private final SimulationConfig config;
     private final PrintStream traceOut;
+    private final Hooks hooks;
 
     public PrintService(SimulationConfig config) {
         this(config, System.out);
     }
 
     public PrintService(SimulationConfig config, PrintStream traceOut) {
+        this(config, traceOut, Hooks.NONE);
+    }
+
+    PrintService(SimulationConfig config, PrintStream traceOut, Hooks hooks) {
         this.config = config;
         this.traceOut = traceOut;
+        this.hooks = hooks;
     }
 
     public SimulationResult run() throws InterruptedException {
@@ -34,12 +50,14 @@ public final class PrintService {
 
         List<Thread> printers = new ArrayList<>();
         for (int i = 1; i <= config.printers(); i++) {
-            Printer p = new Printer(i, config.printMs(), randomFor(config.clients() + i), queue, stats, tracer);
+            Printer p = new Printer(i, config.printMs(), randomFor(config.clients() + i), queue, stats, tracer,
+                    hooks.beforePrint());
             printers.add(newThread(p, p.name(), handler));
         }
         List<Thread> clients = new ArrayList<>();
         for (int i = 1; i <= config.clients(); i++) {
-            Client c = new Client(i, config.jobs(), config.produceMs(), randomFor(i), queue, stats, tracer);
+            Client c = new Client(i, config.jobs(), config.produceMs(), randomFor(i), queue, stats, tracer,
+                    hooks.beforePut());
             clients.add(newThread(c, c.name(), handler));
         }
 

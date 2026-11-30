@@ -1,6 +1,7 @@
 package printservice;
 
 import java.util.Random;
+import java.util.function.Consumer;
 
 /**
  * A consumer: takes jobs from the queue and prints them, until it takes a
@@ -15,10 +16,17 @@ public final class Printer implements Runnable {
     private final BoundedPrintQueue queue;
     private final SharedStats stats;
     private final Tracer tracer;
+    private final Consumer<PrintJob> beforePrint;   // test hook, no-op by default
 
     public Printer(int number, int printMs, Random random,
                    BoundedPrintQueue queue, SharedStats stats, Tracer tracer) {
+        this(number, printMs, random, queue, stats, tracer, job -> { });
+    }
+
+    Printer(int number, int printMs, Random random,
+            BoundedPrintQueue queue, SharedStats stats, Tracer tracer, Consumer<PrintJob> beforePrint) {
         this.number = number;
+        this.beforePrint = beforePrint;
         this.printMs = printMs;
         this.random = random;
         this.queue = queue;
@@ -58,6 +66,7 @@ public final class Printer implements Runnable {
         stats.beginPrint();
         boolean done = false;
         try {
+            beforePrint.accept(job);
             Delays.sleepUpTo(printMs, random);              // print, outside the queue
             stats.endPrint(job, number);
             done = true;

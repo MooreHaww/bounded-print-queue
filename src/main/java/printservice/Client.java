@@ -1,6 +1,7 @@
 package printservice;
 
 import java.util.Random;
+import java.util.function.Consumer;
 
 /**
  * A producer: creates {@code jobs} print jobs, each after a random
@@ -15,10 +16,17 @@ public final class Client implements Runnable {
     private final BoundedPrintQueue queue;
     private final SharedStats stats;
     private final Tracer tracer;
+    private final Consumer<PrintJob> beforePut;   // test hook, no-op by default
 
     public Client(int number, int jobs, int produceMs, Random random,
                   BoundedPrintQueue queue, SharedStats stats, Tracer tracer) {
+        this(number, jobs, produceMs, random, queue, stats, tracer, job -> { });
+    }
+
+    Client(int number, int jobs, int produceMs, Random random,
+           BoundedPrintQueue queue, SharedStats stats, Tracer tracer, Consumer<PrintJob> beforePut) {
         this.number = number;
+        this.beforePut = beforePut;
         this.jobs = jobs;
         this.produceMs = produceMs;
         this.random = random;
@@ -37,6 +45,7 @@ public final class Client implements Runnable {
             for (int seq = 1; seq <= jobs; seq++) {
                 Delays.sleepUpTo(produceMs, random);          // produce, outside the queue
                 PrintJob job = PrintJob.of(number, seq);
+                beforePut.accept(job);
                 tracer.event(name(), "waiting to put " + job.id());
                 queue.put(job);
                 tracer.event(name(), "put " + job.id() + " done");
