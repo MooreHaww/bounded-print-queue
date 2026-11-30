@@ -59,7 +59,7 @@ java -jar target\bounded-print-queue.jar --help
 | `--seed N` | seed for the random delays | 42 |
 | `--trace` | print timestamped events | off |
 
-Values can be written as `--jobs 10` or `--jobs=10`. Exit codes: **0** verified OK, **1** verification failed, **2** bad command line (an error message and the usage text are printed).
+Values can be written as `--jobs 10` or `--jobs=10`. Clients × jobs may be at most 10,000,000 in total, because each run keeps an audit entry per job. Exit codes: **0** verified OK, **1** verification failed, **2** bad command line (an error message and the usage text are printed).
 
 Examples:
 

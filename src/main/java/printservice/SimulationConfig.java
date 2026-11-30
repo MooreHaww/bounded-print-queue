@@ -19,15 +19,24 @@ public record SimulationConfig(
     /** Upper bound for the delay options, so a typo cannot hang a run for days. */
     public static final int MAX_DELAY_MS = 60_000;
 
+    /** Upper bound for P x J; the audit logs keep one entry per job, so this bounds memory. */
+    public static final long MAX_TOTAL_JOBS = 10_000_000L;
+
+    /** Messages name the command-line options, since they are shown to the user as-is. */
     public SimulationConfig {
-        requirePositive("clients", clients);
-        requirePositive("printers", printers);
-        requirePositive("capacity", capacity);
+        requirePositive("--clients", clients);
+        requirePositive("--printers", printers);
+        requirePositive("--capacity", capacity);
         if (jobs < 0) {
-            throw new IllegalArgumentException("jobs must be >= 0, was " + jobs);
+            throw new IllegalArgumentException("--jobs must be >= 0, was " + jobs);
         }
-        requireDelay("produce-ms", produceMs);
-        requireDelay("print-ms", printMs);
+        long total = (long) clients * jobs;
+        if (total > MAX_TOTAL_JOBS) {
+            throw new IllegalArgumentException("--clients x --jobs must be at most " + MAX_TOTAL_JOBS
+                    + " total jobs, was " + clients + " x " + jobs + " = " + total);
+        }
+        requireDelay("--produce-ms", produceMs);
+        requireDelay("--print-ms", printMs);
     }
 
     /** Total number of ordinary jobs the clients will submit (P * J). */

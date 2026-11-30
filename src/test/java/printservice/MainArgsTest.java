@@ -47,7 +47,8 @@ class MainArgsTest {
             "--clients 0", "--printers 0", "--capacity 0", "--capacity -1", "--jobs -1",
             "--produce-ms -1", "--print-ms -1", "--print-ms 60001",
             "--clients abc", "--clients", "--clients --jobs 3", "--bogus 1", "stray",
-            "--trace=yes", "--jobs 1 --jobs 2", "--seed 1.5"})
+            "--trace=yes", "--jobs 1 --jobs 2", "--seed 1.5",
+            "--clients 1000 --jobs 10001", "--clients 2147483647 --jobs 2147483647"})
     void rejectsBadInput(String line) {
         Main.UsageException e = assertThrows(Main.UsageException.class, () -> parse(line.split(" ")));
         assertFalse(e.getMessage().isBlank());
@@ -62,6 +63,17 @@ class MainArgsTest {
         String text = err.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("error: --capacity must be positive"), text);
         assertTrue(text.contains("Usage:"), text);
+    }
+
+    @Test
+    void totalJobsCapIsInclusiveAndExplained() throws Exception {
+        // Exactly the cap is accepted (only the config is built, nothing is run).
+        assertEquals(10_000_000L, parse("--clients", "1000", "--jobs", "10000").config().totalJobs());
+
+        Main.UsageException e = assertThrows(Main.UsageException.class,
+                () -> parse("--clients", "1000", "--jobs", "10001"));
+        assertEquals("--clients x --jobs must be at most 10000000 total jobs, was 1000 x 10001 = 10001000",
+                e.getMessage());
     }
 
     @Test

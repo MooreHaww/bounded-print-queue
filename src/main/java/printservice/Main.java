@@ -33,6 +33,7 @@ public final class Main {
               --help           show this help
 
             Options take a value as "--jobs 10" or "--jobs=10".
+            Clients x jobs may be at most 10000000 in total.
             Exit codes: 0 = verified OK, 1 = verification failed, 2 = bad usage.
             """;
 
@@ -155,7 +156,7 @@ public final class Main {
             return new Options(false,
                     new SimulationConfig(clients, printers, capacity, jobs, produceMs, printMs, seed, trace));
         } catch (IllegalArgumentException e) {
-            throw new UsageException("--" + e.getMessage());
+            throw new UsageException(e.getMessage());
         }
     }
 
