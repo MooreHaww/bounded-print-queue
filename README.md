@@ -27,7 +27,7 @@ What it shows:
 - Maven 3.9+
 
 ```powershell
-git clone <this repository's URL>
+git clone https://github.com/MooreHaww/bounded-print-queue.git
 ```
 ```powershell
 cd bounded-print-queue
