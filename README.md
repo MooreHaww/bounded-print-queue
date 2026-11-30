@@ -59,7 +59,7 @@ java -jar target\bounded-print-queue.jar --help
 | `--seed N` | seed for the random delays | 42 |
 | `--trace` | print timestamped events | off |
 
-Values can be written as `--jobs 10` or `--jobs=10`. Clients × jobs may be at most 10,000,000 in total, because each run keeps an audit entry per job. Exit codes: **0** verified OK, **1** verification failed, **2** bad command line (an error message and the usage text are printed).
+Values can be written as `--jobs 10` or `--jobs=10`. Clients × jobs may be at most 10,000,000 in total, because each run keeps an audit entry per job. Exit codes: **0** verified OK, **1** verification failed (or the run was interrupted), **2** bad command line (an error message and the usage text are printed).
 
 Examples:
 
@@ -125,6 +125,10 @@ All shared fields are read and written only while holding `mutex`. A semaphore `
 - `put` waits only on `spaces` and `take` waits only on `items`, and each side releases the other's semaphore, so a blocked client is always woken by a printer's `take` and a blocked printer by a client's `put`.
 - Statistics and tracing use their own binary semaphores, only ever taken *inside* the queue's mutex or with no other semaphore held, so no cycle can form.
 
+### A variant I considered: separate put and take mutexes
+
+A "two-lock" queue gives `put` and `take` their own mutex, so one client and one printer can be inside the queue at the same time. That is safe here, because producers only touch `tail`, consumers only touch `head`, and `spaces`/`items` already order the handoff of each slot. I kept a single mutex anyway. With two mutexes there is no single `count` anymore, which removes the overflow/underflow checks, the exact max-size audit and the FULL/EMPTY trace lines. The gain would be unmeasurable: the critical section is a few array operations, while every job spends milliseconds being produced and printed outside it.
+
 ### FIFO order vs thread fairness
 
 These are two different things:
@@ -135,12 +139,13 @@ These are two different things:
 What fair semaphores do **not** guarantee:
 
 - They don't decide which thread *arrives* first. That is up to the OS scheduler, so two clients that call `put` "at the same time" can enter in either order.
+- Fairness applies to each semaphore separately. A client that gets a free slot (`spaces`) first can still reach the `mutex` second, so the order of insertion among clients is not guaranteed to match the order in which they got their slots.
 - Jobs are *taken* in FIFO order, but they are not necessarily *finished* in that order: printing times differ, so a short job taken later can finish earlier.
-- A fair semaphore prevents starvation among the threads waiting on it; it doesn't make the overall schedule deterministic. The same `--seed` gives the same random delays but not the same interleaving.
+- A fair semaphore prevents starvation among the threads waiting on it, as long as permits keep being released; it doesn't make the overall schedule deterministic. The same `--seed` gives the same random delays but not the same interleaving.
 
 ### Stop jobs (poison pills)
 
-Printers can't just "check whether the clients are done" without polling, so shutdown goes through the queue itself. After every client has finished, the driver puts exactly C stop jobs, one per printer. Because the queue is FIFO, every real job comes before every stop job, so a printer that takes a stop job knows no real work is left for it and exits. Exceptions while printing are recorded and the printer keeps going, so every printer still consumes its stop job and shutdown can't get stuck.
+The simplest way to tell printers to stop without polling is to send the message through the queue itself. After every client has finished, the driver puts exactly C stop jobs, one per printer. Because the queue is FIFO, every real job comes before every stop job, so a printer that takes a stop job knows no real work is left for it and exits. Exceptions while printing are recorded and the printer keeps going. An exception from the queue's trace observer is recorded by the queue and never escapes `put`/`take`. So every printer still consumes its stop job, and shutdown can't get stuck on either kind of failure.
 
 ### Proving each run correct
 
@@ -152,6 +157,9 @@ Printers can't just "check whether the clients are done" without polling, so shu
 - the max observed queue size is ≤ K
 - the queue is empty at the end
 - no worker thread reported an exception (uncaught exceptions are captured by a handler and reported)
+- the queue's observer never threw
+
+The checks that carry the most weight are exactly-once and the submitted count. Printers record completions independently of the queue, so a queue bug that loses or duplicates a job shows up there. The FIFO and max-size checks are cheap guards that mostly confirm the circular-buffer arithmetic. The array has only K slots, and the overflow check would throw before the size could pass K.
 
 ## Tests
 
@@ -159,20 +167,21 @@ Printers can't just "check whether the clients are done" without polling, so shu
 mvn test
 ```
 
-The 57 JUnit 5 tests run in a few seconds. Every test class has a timeout running in a separate thread, so **a deadlock fails the test instead of hanging the build**.
+The JUnit 5 suite runs in a few seconds. Every test that starts threads runs under a timeout enforced from a separate thread, so **a deadlock fails the test instead of hanging it**.
 
-- `BoundedPrintQueueTest`: rejects null and non-positive capacity; FIFO order; wrap-around of the circular buffer; a `put` on a full queue blocks (thread state `WAITING`) until a `take`; a `take` on an empty queue blocks until a `put`; an interrupted blocked `put`/`take` leaves the queue usable. Leaks are checked by behaviour: after the interruption, exactly K puts succeed and the next one blocks. This also covers the harder case of an interrupt while waiting for the **mutex**, after the counting permit was taken.
+- `BoundedPrintQueueTest`: rejects null and non-positive capacity; FIFO order; wrap-around of the circular buffer; a `put` on a full queue blocks (thread state `WAITING`) until a `take`; a `take` on an empty queue blocks until a `put`; an interrupted blocked `put`/`take` leaves the queue usable. Leaks are checked by behaviour: after the interruption, exactly K puts succeed and the next one blocks. This also covers the harder case of an interrupt while waiting for the **mutex**, after the counting permit was taken. An observer that throws on every call is recorded, and put/take still complete without leaking permits.
 - `PrintServiceStressTest`: hundreds of full runs over configurations such as K=1 with 8 clients and 8 printers, 16 clients / 2 printers, 2 clients / 16 printers, J=0, and zero delays with heavy contention (12 × 12 threads, 2400 jobs, K=2). Every run must pass `verify()`.
 - `ConcurrencyBehaviourTest`: with slow printers, more than one printer prints at once and the queue reaches size K.
-- `SimulationResultVerifyTest`: `verify()` really catches lost, duplicated and unexpected jobs, wrong counts, FIFO violations, overflow, a non-empty queue and worker errors.
-- `MainArgsTest`: defaults, both flag syntaxes, and each kind of bad input (exit code 2).
+- `SimulationResultVerifyTest`: `verify()` really catches lost, duplicated and unexpected jobs, wrong counts, FIFO violations, overflow, a non-empty queue, worker errors and observer errors.
+- `ErrorPathTest`: failures injected through a small package-private hook. A client killed by an uncaught exception is reported by the handler and the run still shuts down. A printer that fails one job records it and keeps printing. A failed verification makes `Main` exit with code 1.
+- `MainArgsTest`: defaults, both flag syntaxes, the total-jobs cap, and each kind of bad input (exit code 2).
 - `ForbiddenConstructsTest`: scans `src/main` (with comments and string contents stripped) and fails on `synchronized`, `wait`/`notify`, locks, conditions, atomics, `BlockingQueue`, concurrent collections, `volatile`, spin hints, any other `java.util.concurrent` type, or Semaphore methods outside `acquire`/`release`/`acquireUninterruptibly`.
 
-**What passing tests do and don't mean.** Thread interleavings are chosen by the scheduler, and their number grows explosively. Hundreds of passing stress runs are strong *evidence* that the queue is correct, because they exercise many different interleavings, including extreme ones like K=1. They are not a *proof* that every possible interleaving is correct, since a rare one may never come up. The argument that it is correct for every interleaving is the reasoning in "Why it cannot deadlock" and the semaphore invariant above. The tests and the per-run `verify()` check that the code matches that reasoning.
+**What passing tests do and don't mean.** Thread interleavings are chosen by the scheduler, and their number grows explosively. Hundreds of passing stress runs, including extreme setups like K=1 and heavy contention, are *evidence* that the queue is correct. They are not a *proof*. Most runs use zero delays and look alike, nothing measures how many distinct interleavings were actually covered, and a rare one may never come up. They are also weakest against memory-visibility bugs. Typical x86 CPUs order memory strongly enough to hide many of them, and they can still appear on weaker hardware such as ARM. The proper tool for testing that is [jcstress](https://github.com/openjdk/jcstress), which is beyond the scope of this project. The argument that it is correct for every interleaving is the reasoning in "Why it cannot deadlock" and the semaphore invariant above. The tests and the per-run `verify()` check that the code matches that reasoning.
 
 ## Real trace
 
-From an actual run of `--clients 2 --printers 2 --capacity 2 --jobs 4 --produce-ms 5 --print-ms 60 --seed 7 --trace` (excerpt; `...` marks skipped lines). `queue` lines are printed while holding the queue's mutex, so they are in true queue order. A `waiting` line followed much later by its `done` line means the thread was blocked.
+From an actual run of `--clients 2 --printers 2 --capacity 2 --jobs 4 --produce-ms 5 --print-ms 60 --seed 7 --trace` (excerpt; `...` marks skipped lines). `queue` lines are printed while holding the queue's mutex, so they are in true queue order. A `waiting` line followed much later by its `done` line means the thread was blocked. Tracing does console output inside the critical section, so a traced run is slower and interleaves differently from an untraced one; use it to understand the mechanism, not to measure it.
 
 ```
 [    7.890 ms] P1     waiting to take                <- queue is empty: both printers block
