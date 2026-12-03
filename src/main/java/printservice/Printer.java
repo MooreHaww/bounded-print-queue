@@ -42,11 +42,17 @@ public final class Printer implements Runnable {
     public void run() {
         try {
             while (true) {
-                tracer.event(name(), "waiting to take");
+                if (tracer.isEnabled()) {
+                    tracer.event(name(), "waiting to take");
+                }
                 PrintJob job = queue.take();
-                tracer.event(name(), "take done -> " + job.id());
+                if (tracer.isEnabled()) {
+                    tracer.event(name(), "take done -> " + job.id());
+                }
                 if (job.isStop()) {
-                    tracer.event(name(), "stopping");
+                    if (tracer.isEnabled()) {
+                        tracer.event(name(), "stopping");
+                    }
                     return;
                 }
                 print(job);
@@ -70,7 +76,9 @@ public final class Printer implements Runnable {
             Delays.sleepUpTo(printMs, random);              // print, outside the queue
             stats.endPrint(job, number);
             done = true;
-            tracer.event(name(), "printed " + job.id());
+            if (tracer.isEnabled()) {
+                tracer.event(name(), "printed " + job.id());
+            }
         } catch (RuntimeException e) {
             stats.recordError(name() + " printing " + job.id(), e);
         } finally {

@@ -46,12 +46,18 @@ public final class Client implements Runnable {
                 Delays.sleepUpTo(produceMs, random);          // produce, outside the queue
                 PrintJob job = PrintJob.of(number, seq);
                 beforePut.accept(job);
-                tracer.event(name(), "waiting to put " + job.id());
+                if (tracer.isEnabled()) {
+                    tracer.event(name(), "waiting to put " + job.id());
+                }
                 queue.put(job);
-                tracer.event(name(), "put " + job.id() + " done");
+                if (tracer.isEnabled()) {
+                    tracer.event(name(), "put " + job.id() + " done");
+                }
                 stats.recordSubmitted();
             }
-            tracer.event(name(), "finished");
+            if (tracer.isEnabled()) {
+                tracer.event(name(), "finished");
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             stats.recordError(name(), e);

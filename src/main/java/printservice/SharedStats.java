@@ -17,7 +17,7 @@ public final class SharedStats {
     public record Completion(String jobId, String printer) {
     }
 
-    private final Semaphore mutex = new Semaphore(1, true);
+    private final Semaphore mutex = new Semaphore(1);   // non-fair: order of bookkeeping does not matter
 
     private final List<Completion> completions = new ArrayList<>();
     private final int[] perPrinter;               // index 0 is printer P1

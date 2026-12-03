@@ -229,7 +229,7 @@ Same workload, `--clients 4 --capacity 3 --jobs 10 --produce-ms 20 --print-ms 10
 
 **4 printers finish the same 40 jobs about 3.5× faster** than 1 printer (≈1.84 s → ≈0.52 s). This is the speedup the design allows, because printing happens outside the queue's critical section.
 
-**Raw throughput.** With all delays set to zero (`--clients 4 --printers 4 --capacity 16 --jobs 100000 --produce-ms 0 --print-ms 0`), 400,000 jobs were printed and verified in about 2.8 s on my PC, roughly 143,000 jobs per second. That figure covers the whole run, including the audit logging and the statistics bookkeeping, not just the queue. It is one run on one machine and will vary; it is not a benchmark.
+**Raw throughput.** With all delays set to zero (`--clients 4 --printers 4 --capacity 16 --jobs 100000 --produce-ms 0 --print-ms 0`), 400,000 jobs were printed and verified in about 2.8 s on my PC, roughly 143,000 jobs per second. That figure covers the whole run, including the audit logging and the statistics bookkeeping, not just the queue. It is one run on one machine and will vary; it is not a benchmark. That run predates a later change (a non-fair statistics mutex, and no trace messages built unless `--trace` is on), after which the same command on the same PC took 1.68–1.92 s over 3 runs, against 2.62–2.76 s over 3 runs just before it.
 
 ## Project layout
 
