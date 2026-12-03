@@ -18,7 +18,9 @@ import java.util.concurrent.Semaphore;
  *
  * <p>The counting semaphore is always acquired before the mutex, and the
  * mutex is never held while waiting on a counting semaphore. A thread holding
- * the mutex therefore never blocks, so no deadlock is possible. All three
+ * the mutex therefore never waits on another queue semaphore. When tracing is
+ * on it can briefly wait for the {@link Tracer}'s own mutex, whose holder never
+ * waits on a queue semaphore, so no cycle (deadlock) can form. All three
  * semaphores are fair (FIFO hand-off among waiting threads).
  *
  * <p>Memory visibility: every read and write of {@code buffer}, {@code head},

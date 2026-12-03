@@ -116,14 +116,14 @@ All shared fields are read and written only while holding `mutex`. A semaphore `
 
 ### Why it cannot deadlock
 
-- The counting semaphore is **always acquired before** the mutex. A thread that holds the mutex therefore never waits for anything: it does a constant amount of work and releases it.
+- The counting semaphore is **always acquired before** the mutex. A thread that holds the queue mutex therefore never waits on another queue semaphore. With `--trace` it can briefly wait for the tracer's own mutex, but a thread holding the tracer's mutex never waits on a queue semaphore, so this still cannot form a cycle.
 - If the order were reversed (mutex first, then `spaces`), a client could hold the mutex while waiting for a free slot. No printer could then get the mutex to free one, and that is the classic deadlock.
 - `put` waits only on `spaces` and `take` waits only on `items`, and each side releases the other's semaphore, so a blocked client is always woken by a printer's `take` and a blocked printer by a client's `put`.
 - Statistics and tracing use their own binary semaphores, only ever taken *inside* the queue's mutex or with no other semaphore held, so no cycle can form.
 
 ### A variant I considered: separate put and take mutexes
 
-A "two-lock" queue gives `put` and `take` their own mutex, so one client and one printer can be inside the queue at the same time. That is safe here, because producers only touch `tail`, consumers only touch `head`, and `spaces`/`items` already order the handoff of each slot. I kept a single mutex anyway. With two mutexes there is no single `count` anymore, which removes the overflow/underflow checks, the exact max-size audit and the FULL/EMPTY trace lines. The gain would be unmeasurable: the critical section is a few array operations, while every job spends milliseconds being produced and printed outside it.
+A "two-lock" queue gives `put` and `take` their own mutex, so one client and one printer can be inside the queue at the same time. That is safe here, because producers only touch `tail`, consumers only touch `head`, and `spaces`/`items` already order the handoff of each slot. I kept a single mutex anyway. With two mutexes there is no single `count` anymore, which removes the overflow/underflow checks, the exact max-size audit and the FULL/EMPTY trace lines. That choice was reasoned, not measured: I have not built or timed the two-lock version. The raw-throughput runs below come to about 4.5 microseconds of elapsed time per job end to end (about 7 before the statistics-mutex change), bookkeeping included, so a second mutex could only matter with near-zero delays; with millisecond delays the delays dominate.
 
 ### FIFO order vs thread fairness
 
@@ -171,7 +171,7 @@ The JUnit 5 suite runs in a few seconds. Every test that starts threads runs und
 - `SimulationResultVerifyTest`: `verify()` really catches lost, duplicated and unexpected jobs, wrong counts, FIFO violations, overflow, a non-empty queue, worker errors and observer errors.
 - `ErrorPathTest`: failures injected through a small package-private hook. A client killed by an uncaught exception is reported by the handler and the run still shuts down. A printer that fails one job records it and keeps printing. A failed verification makes `Main` exit with code 1.
 - `MainArgsTest`: defaults, both flag syntaxes, the total-jobs cap, and each kind of bad input (exit code 2).
-- `ForbiddenConstructsTest`: scans `src/main` (with comments and string contents stripped) and fails on `synchronized`, `wait`/`notify`, locks, conditions, atomics, `BlockingQueue`, concurrent collections, `volatile`, spin hints, any other `java.util.concurrent` type, or Semaphore methods outside `acquire`/`release`/`acquireUninterruptibly`.
+- `ForbiddenConstructsTest`: scans `src/main` (with comments and string contents stripped) and fails on `synchronized`, `wait`/`notify`, locks, conditions, atomics, `BlockingQueue`, concurrent collections, `volatile`, spin hints, any other `java.util.concurrent` type, or these six Semaphore methods: `tryAcquire`, `availablePermits`, `drainPermits`, `reducePermits`, `hasQueuedThreads` and `getQueueLength`. Other Semaphore methods are not checked.
 
 **What passing tests do and don't mean.** Thread interleavings are chosen by the scheduler, and their number grows explosively. Hundreds of passing stress runs, including extreme setups like K=1 and heavy contention, are *evidence* that the queue is correct. They are not a *proof*. Most runs use zero delays and look alike, nothing measures how many distinct interleavings were actually covered, and a rare one may never come up. They are also weakest against memory-visibility bugs. Typical x86 CPUs order memory strongly enough to hide many of them, and they can still appear on weaker hardware such as ARM. The proper tool for testing that is [jcstress](https://github.com/openjdk/jcstress), which is beyond the scope of this project. The argument that it is correct for every interleaving is the reasoning in "Why it cannot deadlock" and the semaphore invariant above. The tests and the per-run `verify()` check that the code matches that reasoning.
 
@@ -229,7 +229,7 @@ Same workload, `--clients 4 --capacity 3 --jobs 10 --produce-ms 20 --print-ms 10
 
 **4 printers finish the same 40 jobs about 3.5× faster** than 1 printer (≈1.84 s → ≈0.52 s). This is the speedup the design allows, because printing happens outside the queue's critical section.
 
-**Raw throughput.** With all delays set to zero (`--clients 4 --printers 4 --capacity 16 --jobs 100000 --produce-ms 0 --print-ms 0`), 400,000 jobs were printed and verified in about 2.8 s on my PC, roughly 143,000 jobs per second. That figure covers the whole run, including the audit logging and the statistics bookkeeping, not just the queue. It is one run on one machine and will vary; it is not a benchmark. That run predates a later change (a non-fair statistics mutex, and no trace messages built unless `--trace` is on), after which the same command on the same PC took 1.68–1.92 s over 3 runs, against 2.62–2.76 s over 3 runs just before it.
+**Raw throughput.** With all delays set to zero (`--clients 4 --printers 4 --capacity 16 --jobs 100000 --produce-ms 0 --print-ms 0`), 400,000 jobs were printed in about 1.81 s on average over 3 runs on my PC (1.68–1.92 s), roughly 221,000 jobs per second, and every run verified OK. That figure includes the audit logging and the statistics bookkeeping, not just the queue; the final `verify()` runs after the timer stops. It comes from 3 runs on one machine and will vary; it is not a benchmark. An earlier figure of about 2.8 s (one run) came before the statistics mutex was made non-fair and trace messages were skipped unless `--trace` is on; 3 runs just before that change took 2.62–2.76 s.
 
 ## Project layout
 
